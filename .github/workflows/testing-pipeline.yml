@@ -233,10 +233,7 @@ jobs:
           profile: pixel_7
           disable-animations: true
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
-          script: |
-            cd appium-tests
-            npm install --no-audit --no-fund
-            TEST_BASE_URL=http://10.0.2.2:3000 npm test
+          script: cd appium-tests && npm install --no-audit --no-fund && TEST_BASE_URL=http://10.0.2.2:3000 npm test
 
       - name: Generate Appium Excel Report
         if: always()
