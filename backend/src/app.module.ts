@@ -30,7 +30,7 @@ import { VoiceModule } from './voice/voice.module';
     ThrottlerModule.forRoot([
       {
         ttl: 60000,
-        limit: 120,
+        limit: Number(process.env.THROTTLE_LIMIT || 120),
       },
     ]),
     PrismaModule,

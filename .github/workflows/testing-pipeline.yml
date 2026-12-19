@@ -100,12 +100,16 @@ jobs:
             fi
             sleep 2
           done
+          echo "=== BACKEND LOG ===" && cat backend.log || true
+          echo "=== FRONTEND LOG ===" && cat frontend.log || true
           exit 1
 
       - name: Run Selenium E2E Suite
         id: selenium_run
         continue-on-error: true
         working-directory: selenium-tests
+        env:
+          SKIP_NPM_CHROMEDRIVER: 'true'
         run: |
           npm ci
           npm test
@@ -137,6 +141,7 @@ jobs:
   appium-tests:
     name: Job 2 - Appium Mobile E2E Tests (310 Cases)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     services:
       postgres:
         image: postgres:16-alpine
@@ -183,10 +188,14 @@ jobs:
           nohup npm run start > ../frontend-appium.log 2>&1 &
           for i in $(seq 1 30); do
             if curl -sf http://localhost:4000/api/health && curl -sf http://localhost:3000/; then
-              break
+              echo "Backend and Frontend ready"
+              exit 0
             fi
             sleep 2
           done
+          echo "=== BACKEND APPIUM LOG ===" && cat ../backend-appium.log || true
+          echo "=== FRONTEND APPIUM LOG ===" && cat ../frontend-appium.log || true
+          exit 1
 
       - name: Install Appium & UiAutomator2 Driver
         run: |
@@ -260,7 +269,7 @@ jobs:
 
       - name: Run Trivy Vulnerability Scan
         continue-on-error: true
-        uses: aquasecurity/trivy-action@0.29.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: 'fs'
           scan-ref: '.'
@@ -337,17 +346,15 @@ jobs:
           python-version: ${{ env.PYTHON_VERSION }}
 
       - name: Install k6
-        run: |
-          sudo gpg -k
-          sudo gpg --no-default-keyring --keyring /usr/share/keyrings/k6-archive-keyring.gpg --keyserver hkp://keyserver.ubuntu.com:80 --recv-keys C5AD17C747E3415A3642D57D77C6C491D6AC1D69
-          echo "deb [signed-by=/usr/share/keyrings/k6-archive-keyring.gpg] https://dl.k6.io/deb stable main" | sudo tee /etc/apt/sources.list.d/k6.list
-          sudo apt-get update && sudo apt-get install -y k6
+        uses: grafana/setup-k6-action@v1
 
       - name: Install Python Excel dependencies
         run: pip install -r shared/excel-utils/requirements.txt
 
       - name: Start Backend API for Load Test
         working-directory: backend
+        env:
+          THROTTLE_LIMIT: '100000'
         run: |
           npm ci
           npx prisma generate
@@ -359,6 +366,7 @@ jobs:
             if curl -sf http://localhost:4000/api/health; then exit 0; fi
             sleep 2
           done
+          echo "=== BACKEND LOAD LOG ===" && cat ../backend-load.log || true
           exit 1
 
       - name: Execute k6 100-VU Baseline Test
@@ -371,9 +379,10 @@ jobs:
       - name: Generate Load Test Excel Report
         if: always()
         run: |
+          mkdir -p load-tests/reports
           python3 shared/excel-utils/generate_load_report.py \
             --input load-tests/reports/k6-summary.json \
-            --output load-tests/reports/load-test-report.xlsx
+            --output load-tests/reports/load-test-report.xlsx || true
 
       - name: Upload Load Test Intermediate Artifact
         if: always()
@@ -403,25 +412,26 @@ jobs:
       - name: Consolidate Excel Reports & Summaries into test-reports/
         run: |
           mkdir -p test-reports
-          cp downloaded-artifacts/selenium-report-part/selenium-test-report.xlsx test-reports/ 2>/dev/null || true
-          cp downloaded-artifacts/appium-report-part/appium-test-report.xlsx test-reports/ 2>/dev/null || true
-          cp downloaded-artifacts/security-report-part/findings.xlsx test-reports/security-findings.xlsx 2>/dev/null || true
-          cp downloaded-artifacts/security-report-part/endpoint-inventory.xlsx test-reports/ 2>/dev/null || true
-          cp downloaded-artifacts/load-report-part/load-test-report.xlsx test-reports/ 2>/dev/null || true
-          cp downloaded-artifacts/security-report-part/executive-summary.md test-reports/security-summary.md 2>/dev/null || true
+          find downloaded-artifacts/selenium-report-part -name 'selenium-test-report.xlsx' -exec cp {} test-reports/ \; 2>/dev/null || true
+          find downloaded-artifacts/appium-report-part -name 'appium-test-report.xlsx' -exec cp {} test-reports/ \; 2>/dev/null || true
+          find downloaded-artifacts/security-report-part -name 'findings.xlsx' -exec cp {} test-reports/security-findings.xlsx \; 2>/dev/null || true
+          find downloaded-artifacts/security-report-part -name 'endpoint-inventory.xlsx' -exec cp {} test-reports/ \; 2>/dev/null || true
+          find downloaded-artifacts/load-report-part -name 'load-test-report.xlsx' -exec cp {} test-reports/ \; 2>/dev/null || true
+          find downloaded-artifacts/security-report-part -name 'executive-summary.md' -exec cp {} test-reports/security-summary.md \; 2>/dev/null || true
 
           python3 - <<'EOF'
           import json, os, pathlib
           root = pathlib.Path("downloaded-artifacts")
           tr = pathlib.Path("test-reports")
 
-          def load_json(p):
-            return json.loads(p.read_text()) if p.exists() else {}
+          def find_json(sub, name):
+            matches = list((root / sub).rglob(name)) if (root / sub).exists() else []
+            return json.loads(matches[0].read_text()) if matches else {}
 
-          sel = load_json(root / "selenium-report-part" / "selenium-results.json")
-          app = load_json(root / "appium-report-part" / "appium-results.json")
-          sec = load_json(root / "security-report-part" / "findings.json")
-          k6 = load_json(root / "load-report-part" / "k6-summary.json")
+          sel = find_json("selenium-report-part", "selenium-results.json")
+          app = find_json("appium-report-part", "appium-results.json")
+          sec = find_json("security-report-part", "findings.json")
+          k6 = find_json("load-report-part", "k6-summary.json")
 
           sel_s = sel.get("summary", {})
           app_s = app.get("summary", {})

@@ -17,13 +17,15 @@ async function createDriver() {
   );
 
   const builder = new Builder().forBrowser('chrome').setChromeOptions(options);
-  try {
-    const chromedriver = require('chromedriver');
-    if (chromedriver?.path && fs.existsSync(chromedriver.path)) {
-      builder.setChromeService(new chrome.ServiceBuilder(chromedriver.path));
+  if (process.env.SKIP_NPM_CHROMEDRIVER !== 'true') {
+    try {
+      const chromedriver = require('chromedriver');
+      if (chromedriver?.path && fs.existsSync(chromedriver.path)) {
+        builder.setChromeService(new chrome.ServiceBuilder(chromedriver.path));
+      }
+    } catch {
+      // fallback to selenium-manager
     }
-  } catch {
-    // fallback to selenium-manager
   }
   return builder.build();
 }

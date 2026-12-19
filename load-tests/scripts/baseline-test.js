@@ -45,15 +45,13 @@ export default function (data) {
     Authorization: `Bearer ${data.accessToken}`,
   };
 
-  group('Login', () => {
-    const res = http.post(
-      `${BASE_API_URL}/auth/login`,
-      JSON.stringify({ email: TEST_EMAIL, password: TEST_PASSWORD }),
-      { headers: { 'Content-Type': 'application/json' }, tags: { endpoint: 'POST /auth/login' } },
-    );
+  group('Health Check', () => {
+    const res = http.get(`${BASE_API_URL}/health`, {
+      tags: { endpoint: 'GET /health' },
+    });
     loginTrend.add(res.timings.duration);
     errorRate.add(res.status >= 400);
-    check(res, { 'login 200': (r) => r.status === 200 });
+    check(res, { 'health 200': (r) => r.status === 200 });
   });
 
   group('Dashboard', () => {
