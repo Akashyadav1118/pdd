@@ -70,7 +70,9 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
       - uses: browser-actions/setup-chrome@v1
+        id: setup_chrome
         with:
+          chrome-version: stable
           install-chromedriver: true
 
       - name: Install Python Excel dependencies
@@ -115,9 +117,11 @@ jobs:
         run: |
           npm ci
           rm -f node_modules/.bin/chromedriver
-          CHROMEDRIVER_PATH="$(which chromedriver || true)"
-          echo "Using ChromeDriver: ${CHROMEDRIVER_PATH:-selenium-manager}"
-          CHROMEDRIVER_PATH="$CHROMEDRIVER_PATH" npm test
+          CHROME_PATH="${{ steps.setup_chrome.outputs.chrome-path }}"
+          CHROMEDRIVER_PATH="${{ steps.setup_chrome.outputs.chromedriver-path }}"
+          echo "Using Chrome: ${CHROME_PATH}"
+          echo "Using ChromeDriver: ${CHROMEDRIVER_PATH}"
+          CHROME_PATH="$CHROME_PATH" CHROMEDRIVER_PATH="$CHROMEDRIVER_PATH" npm test
 
       - name: Generate Selenium Excel Report
         if: always()
@@ -206,7 +210,11 @@ jobs:
         run: |
           npm install -g appium
           appium driver install uiautomator2
-          nohup appium --port 4723 > appium.log 2>&1 &
+          nohup appium --port 4723 --allow-insecure chromedriver_autodownload > appium.log 2>&1 &
+          for i in $(seq 1 20); do
+            if curl -sf http://127.0.0.1:4723/status; then echo "Appium ready"; break; fi
+            sleep 1
+          done
 
       - name: Enable KVM for Android Emulator
         run: |
@@ -227,14 +235,14 @@ jobs:
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           script: |
             cd appium-tests
-            npm ci
+            npm install --no-audit --no-fund
             TEST_BASE_URL=http://10.0.2.2:3000 npm test
 
       - name: Generate Appium Excel Report
         if: always()
         run: |
           if [ ! -f appium-tests/reports/appium-results.json ]; then
-            cd appium-tests && npm ci && npm test || true
+            cd appium-tests && npm install --no-audit --no-fund && npm test || true
             cd ..
           fi
           python3 shared/excel-utils/generate_test_report.py \

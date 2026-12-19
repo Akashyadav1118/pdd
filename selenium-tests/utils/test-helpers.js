@@ -15,6 +15,9 @@ async function createDriver() {
     '--disable-gpu',
     '--window-size=1440,900',
   );
+  if (process.env.CHROME_PATH && fs.existsSync(process.env.CHROME_PATH)) {
+    options.setChromeBinaryPath(process.env.CHROME_PATH);
+  }
 
   const builder = new Builder().forBrowser('chrome').setChromeOptions(options);
   if (process.env.CHROMEDRIVER_PATH && fs.existsSync(process.env.CHROMEDRIVER_PATH)) {
