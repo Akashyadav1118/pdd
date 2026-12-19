@@ -13,11 +13,15 @@ def generate_load_workbook(input_json: Path, output_xlsx: Path):
     raw = json.loads(input_json.read_text(encoding="utf-8")) if executed else {}
     metrics = raw.get("metrics", {})
 
-    reqs = metrics.get("http_reqs", {}).get("values", {})
-    dur = metrics.get("http_req_duration", {}).get("values", {})
-    failed = metrics.get("http_req_failed", {}).get("values", {})
-    data_recv = metrics.get("data_received", {}).get("values", {})
-    data_sent = metrics.get("data_sent", {}).get("values", {})
+    def mvals(name: str) -> dict:
+        m = metrics.get(name, {})
+        return m.get("values", m) if isinstance(m, dict) else {}
+
+    reqs = mvals("http_reqs")
+    dur = mvals("http_req_duration")
+    failed = mvals("http_req_failed")
+    data_recv = mvals("data_received")
+    data_sent = mvals("data_sent")
 
     wb = openpyxl.Workbook()
 
@@ -62,7 +66,7 @@ def generate_load_workbook(input_json: Path, output_xlsx: Path):
         ("POST /api/ai/summarize", "endpoint_ai_summary_ms"),
     ]
     for label, key in endpoint_keys:
-        v = metrics.get(key, {}).get("values", {})
+        v = mvals(key)
         s2.append([
             label,
             round(v.get("avg", 0), 2),

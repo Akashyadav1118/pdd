@@ -11,16 +11,19 @@ function getCapabilities(platform = process.env.MOBILE_PLATFORM || 'android') {
     };
   }
 
-  return {
+  const caps = {
     platformName: 'Android',
     'appium:automationName': 'UiAutomator2',
     'appium:deviceName': process.env.ANDROID_DEVICE_NAME || 'Android Emulator',
-    'appium:avd': process.env.ANDROID_AVD || 'Pixel_7_API_34',
     'appium:platformVersion': process.env.ANDROID_PLATFORM_VERSION || '14',
     browserName: 'Chrome',
     'appium:chromedriverAutodownload': true,
     'appium:autoGrantPermissions': true,
   };
+  if (process.env.CI !== 'true' && process.env.ANDROID_AVD) {
+    caps['appium:avd'] = process.env.ANDROID_AVD;
+  }
+  return caps;
 }
 
 async function createMobileSession(platform = process.env.MOBILE_PLATFORM || 'android') {

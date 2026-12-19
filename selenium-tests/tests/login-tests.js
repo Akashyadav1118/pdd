@@ -342,7 +342,7 @@ async function main() {
   );
   console.log(`Excel report written to ${xlsxPath}`);
 
-  if (failed > 0) {
+  if (failed > 0 || (uiReachable && !driver)) {
     process.exitCode = 1;
   }
 }

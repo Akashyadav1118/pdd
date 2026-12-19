@@ -17,7 +17,9 @@ async function createDriver() {
   );
 
   const builder = new Builder().forBrowser('chrome').setChromeOptions(options);
-  if (process.env.SKIP_NPM_CHROMEDRIVER !== 'true') {
+  if (process.env.CHROMEDRIVER_PATH && fs.existsSync(process.env.CHROMEDRIVER_PATH)) {
+    builder.setChromeService(new chrome.ServiceBuilder(process.env.CHROMEDRIVER_PATH));
+  } else if (process.env.SKIP_NPM_CHROMEDRIVER !== 'true') {
     try {
       const chromedriver = require('chromedriver');
       if (chromedriver?.path && fs.existsSync(chromedriver.path)) {

@@ -70,6 +70,8 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
       - uses: browser-actions/setup-chrome@v1
+        with:
+          install-chromedriver: true
 
       - name: Install Python Excel dependencies
         run: pip install -r shared/excel-utils/requirements.txt
@@ -112,7 +114,10 @@ jobs:
           SKIP_NPM_CHROMEDRIVER: 'true'
         run: |
           npm ci
-          npm test
+          rm -f node_modules/.bin/chromedriver
+          CHROMEDRIVER_PATH="$(which chromedriver || true)"
+          echo "Using ChromeDriver: ${CHROMEDRIVER_PATH:-selenium-manager}"
+          CHROMEDRIVER_PATH="$CHROMEDRIVER_PATH" npm test
 
       - name: Generate Selenium Excel Report
         if: always()
@@ -203,6 +208,12 @@ jobs:
           appium driver install uiautomator2
           nohup appium --port 4723 > appium.log 2>&1 &
 
+      - name: Enable KVM for Android Emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm || true
+
       - name: Run Appium Suite on Android Emulator
         id: appium_run
         continue-on-error: true
@@ -212,6 +223,8 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_7
+          disable-animations: true
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           script: |
             cd appium-tests
             npm ci
@@ -437,10 +450,25 @@ jobs:
           app_s = app.get("summary", {})
           sec_s = sec.get("severityCounts", {})
           k6_m = k6.get("metrics", {})
-          rps = round(k6_m.get("http_reqs", {}).get("values", {}).get("rate", 0), 2)
-          avg_ms = round(k6_m.get("http_req_duration", {}).get("values", {}).get("avg", 0), 2)
-          p95_ms = round(k6_m.get("http_req_duration", {}).get("values", {}).get("p(95)", 0), 2)
-          err_pct = round(k6_m.get("http_req_failed", {}).get("values", {}).get("rate", 0) * 100, 2)
+          def mv(name):
+            m = k6_m.get(name, {})
+            return m.get("values", m) if isinstance(m, dict) else {}
+          rps = round(mv("http_reqs").get("rate", 0), 2)
+          avg_ms = round(mv("http_req_duration").get("avg", 0), 2)
+          p95_ms = round(mv("http_req_duration").get("p(95)", 0), 2)
+          err_pct = round(mv("http_req_failed").get("rate", 0) * 100, 2)
+
+          def write_case_list(suite_name, data, out_path):
+            rows = data.get("results", [])
+            lines = [f"# {suite_name} — Detailed Test Cases ({len(rows)} total)", "", "| ID | Module | Test Name | Status | Actual Result |", "|---|---|---|---|---|"]
+            for r in rows:
+              actual = str(r.get("actualResult", "")).replace("|", "/").replace("\n", " ")[:120]
+              name = str(r.get("testName", "")).replace("|", "/")
+              lines.append(f"| {r.get('testCaseId','')} | {r.get('module','')} | {name} | {r.get('status','')} | {actual} |")
+            out_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+          write_case_list("Selenium E2E", sel, tr / "selenium-all-cases.md")
+          write_case_list("Appium Mobile E2E", app, tr / "appium-all-cases.md")
 
           (tr / "selenium-summary.md").write_text(f"# Selenium Summary\n- Total: {sel_s.get('total',0)}\n- Passed: {sel_s.get('passed',0)}\n- Failed: {sel_s.get('failed',0)}\n- Skipped: {sel_s.get('skipped',0)}\n")
           (tr / "appium-summary.md").write_text(f"# Appium Summary\n- Total: {app_s.get('total',0)}\n- Passed: {app_s.get('passed',0)}\n- Failed: {app_s.get('failed',0)}\n- Skipped: {app_s.get('skipped',0)}\n")
