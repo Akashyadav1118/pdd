@@ -22,9 +22,52 @@ const API_URL = process.env.TEST_API_URL || 'http://localhost:4000/api';
 const DEMO_EMAIL = process.env.TEST_USER_EMAIL || 'demo@voiceflow.ai';
 const DEMO_PASSWORD = process.env.TEST_USER_PASSWORD || 'DemoUser@123!';
 
+let cachedAuth = null;
+
+async function fetchAuthSession() {
+  if (cachedAuth) return cachedAuth;
+  try {
+    const res = await fetch(`${API_URL}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: DEMO_EMAIL, password: DEMO_PASSWORD }),
+    });
+    if (res.ok) {
+      cachedAuth = await res.json();
+    }
+  } catch {
+    // fallback to UI login
+  }
+  return cachedAuth;
+}
+
 async function ensureAuthenticated(driver, loginPage) {
   const currentUrl = await driver.getCurrentUrl();
   if (currentUrl.includes('/dashboard') || currentUrl.includes('/notes')) {
+    return;
+  }
+  const auth = await fetchAuthSession();
+  if (auth && auth.accessToken) {
+    if (!currentUrl.startsWith(BASE_URL)) {
+      await driver.get(`${BASE_URL}/login`);
+    }
+    const payload = JSON.stringify({
+      state: {
+        user: auth.user,
+        accessToken: auth.accessToken,
+        refreshToken: auth.refreshToken,
+        theme: 'light',
+        language: 'en',
+        voiceLanguage: 'auto',
+      },
+      version: 0,
+    });
+    await driver.executeScript(
+      'window.localStorage.setItem("voiceflow-auth-storage", arguments[0]);',
+      payload,
+    );
+    await driver.get(`${BASE_URL}/dashboard`);
+    await driver.wait(until.urlContains('/dashboard'), 10000);
     return;
   }
   await loginPage.open();
@@ -156,7 +199,7 @@ async function executeTestCase(driver, baseUrl, spec, pages) {
       await driver.wait(until.elementLocated(notesPage.notesGrid), 8000);
       return 'Created note via NotesPage POM';
     }
-    const grid = await driver.findElement(notesPage.notesGrid);
+    const grid = await driver.wait(until.elementLocated(notesPage.notesGrid), 10000);
     assert.ok(await grid.isDisplayed());
     return `Verified ${spec.module} on /notes`;
   }
