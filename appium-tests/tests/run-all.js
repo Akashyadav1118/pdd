@@ -148,6 +148,10 @@ async function main() {
   );
   console.log(`Excel report written to ${xlsxPath}`);
 
+  if (failed > 0 || !appiumReachable) {
+    process.exitCode = 1;
+  }
+
   if (failed > 0) {
     process.exitCode = 1;
   }
