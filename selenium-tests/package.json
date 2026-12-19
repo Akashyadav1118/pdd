@@ -1,0 +1,17 @@
+{
+  "name": "voice-assistant-selenium-tests",
+  "version": "1.0.0",
+  "description": "Selenium WebDriver E2E test suite (310 distinct cases) for VoiceFlow AI",
+  "private": true,
+  "scripts": {
+    "test": "node tests/login-tests.js",
+    "test:headless": "HEADLESS=true node tests/login-tests.js",
+    "report": "python ../shared/excel-utils/generate_test_report.py --input reports/selenium-results.json --output reports/selenium-test-report.xlsx --suite Selenium"
+  },
+  "dependencies": {
+    "chromedriver": "^134.0.0",
+    "dotenv": "^16.4.7",
+    "exceljs": "^4.4.0",
+    "selenium-webdriver": "^4.29.0"
+  }
+}

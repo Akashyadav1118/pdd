@@ -1,0 +1,97 @@
+name: Automated Backend Security Review
+
+on:
+  push:
+    branches: [main, master, develop]
+  pull_request:
+    branches: [main, master, develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write
+  pull-requests: read
+
+jobs:
+  security-review:
+    name: Multi-Framework SAST, Dependency & DAST Review
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Python Excel dependencies
+        run: pip install -r shared/excel-utils/requirements.txt
+
+      - name: Detect Backend Framework & API Endpoints
+        run: |
+          python3 "Vulnerability Test Results/scripts/detect-stack.py"
+          python3 "Vulnerability Test Results/scripts/endpoint-discovery.py"
+
+      - name: Run Semgrep SAST
+        continue-on-error: true
+        run: |
+          pip install semgrep
+          semgrep --config auto --json -o "Vulnerability Test Results/semgrep-results.json" . || true
+
+      - name: Run Trivy Filesystem & Dependency Scan
+        continue-on-error: true
+        uses: aquasecurity/trivy-action@0.29.0
+        with:
+          scan-type: 'fs'
+          scan-ref: '.'
+          format: 'json'
+          output: 'Vulnerability Test Results/trivy-results.json'
+
+      - name: Run Gitleaks Secret Detection
+        continue-on-error: true
+        run: |
+          curl -sSL https://github.com/gitleaks/gitleaks/releases/download/v8.24.0/gitleaks_8.24.0_linux_x64.tar.gz | tar -xz -C /usr/local/bin gitleaks
+          gitleaks detect --source . --report-format json --report-path "Vulnerability Test Results/gitleaks-results.json" --exit-code 0 || true
+
+      - name: Run GitHub Dependency Review
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        uses: actions/dependency-review-action@v4
+
+      - name: Run OWASP Dependency Check (if NVD API configured)
+        if: env.NVD_API_KEY != ''
+        continue-on-error: true
+        env:
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+        uses: dependency-check/Dependency-Check_Action@main
+        with:
+          project: 'voiceflow-ai'
+          path: '.'
+          format: 'JSON'
+          out: 'Vulnerability Test Results'
+
+      - name: Generate Security Reports, Excel Workbooks & Safe DAST
+        if: always()
+        env:
+          DAST_TARGET_URL: ${{ vars.DAST_TARGET_URL }}
+        run: |
+          python3 "Vulnerability Test Results/scripts/generate-security-report.py"
+          python3 "Vulnerability Test Results/scripts/generate-security-excel.py"
+
+      - name: Publish Security Summary to GitHub Actions
+        if: always()
+        run: |
+          cat "Vulnerability Test Results/executive-summary.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Security Review Artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smart-voice-assistant-security-review
+          path: |
+            Vulnerability Test Results/*.md
+            Vulnerability Test Results/*.xlsx
+            Vulnerability Test Results/*.json
+          retention-days: 30
+
+      - name: Fail only on Critical Vulnerabilities
+        run: |
+          python3 -c "import json; d=json.load(open('Vulnerability Test Results/findings.json')); c=d['severityCounts'].get('Critical',0); print('Critical findings:', c); exit(1 if c > 0 else 0)"

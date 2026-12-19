@@ -1,0 +1,465 @@
+name: Smart Voice Assistant CI/CD Testing Pipeline
+
+on:
+  push:
+    branches: [main, master, develop]
+  pull_request:
+    branches: [main, master, develop]
+  workflow_dispatch:
+    inputs:
+      run_load_tests:
+        description: 'Run k6 100-VU Load Tests'
+        required: false
+        default: 'true'
+        type: choice
+        options: ['true', 'false']
+
+permissions:
+  contents: read
+  pull-requests: read
+
+env:
+  NODE_VERSION: '22'
+  PYTHON_VERSION: '3.12'
+  POSTGRES_USER: voiceassistant
+  POSTGRES_PASSWORD: ci_secure_password_123
+  POSTGRES_DB: voice_assistant_db
+  DATABASE_URL: postgresql://voiceassistant:ci_secure_password_123@localhost:5432/voice_assistant_db?schema=public
+  JWT_ACCESS_SECRET: ci-access-secret-key-minimum-32-chars
+  JWT_REFRESH_SECRET: ci-refresh-secret-key-minimum-32-chars
+  NEXT_PUBLIC_API_URL: http://localhost:4000/api
+  NEXT_PUBLIC_WS_URL: http://localhost:4000
+  TEST_BASE_URL: http://localhost:3000
+  TEST_API_URL: http://localhost:4000/api
+  TEST_USER_EMAIL: demo@voiceflow.ai
+  TEST_USER_PASSWORD: DemoUser@123!
+  HEADLESS: 'true'
+
+jobs:
+  selenium-tests:
+    name: Job 1 - Selenium E2E Tests (310 Cases)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: voiceassistant
+          POSTGRES_PASSWORD: ci_secure_password_123
+          POSTGRES_DB: voice_assistant_db
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - uses: browser-actions/setup-chrome@v1
+
+      - name: Install Python Excel dependencies
+        run: pip install -r shared/excel-utils/requirements.txt
+
+      - name: Setup & Start Backend + Seed DB
+        working-directory: backend
+        run: |
+          npm ci
+          npx prisma generate
+          npx prisma migrate deploy
+          npx ts-node prisma/seed.ts
+          npm run build
+          nohup npm run start:prod > ../backend.log 2>&1 &
+
+      - name: Setup & Start Frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+          nohup npm run start > ../frontend.log 2>&1 &
+
+      - name: Wait for Application Health Checks
+        run: |
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:4000/api/health && curl -sf http://localhost:3000/; then
+              echo "Backend and Frontend ready"
+              exit 0
+            fi
+            sleep 2
+          done
+          exit 1
+
+      - name: Run Selenium E2E Suite
+        id: selenium_run
+        continue-on-error: true
+        working-directory: selenium-tests
+        run: |
+          npm ci
+          npm test
+
+      - name: Generate Selenium Excel Report
+        if: always()
+        run: |
+          python3 shared/excel-utils/generate_test_report.py \
+            --input selenium-tests/reports/selenium-results.json \
+            --output selenium-tests/reports/selenium-test-report.xlsx \
+            --suite Selenium || true
+
+      - name: Upload Selenium Intermediate Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: selenium-report-part
+          path: |
+            selenium-tests/reports/
+            selenium-tests/screenshots/
+            backend.log
+            frontend.log
+          retention-days: 30
+
+      - name: Fail job if Selenium tests failed
+        if: steps.selenium_run.outcome == 'failure'
+        run: exit 1
+
+  appium-tests:
+    name: Job 2 - Appium Mobile E2E Tests (310 Cases)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: voiceassistant
+          POSTGRES_PASSWORD: ci_secure_password_123
+          POSTGRES_DB: voice_assistant_db
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Install Python Excel dependencies
+        run: pip install -r shared/excel-utils/requirements.txt
+
+      - name: Setup & Start Backend + Frontend
+        run: |
+          cd backend && npm ci && npx prisma generate && npx prisma migrate deploy && npx ts-node prisma/seed.ts && npm run build
+          nohup npm run start:prod > ../backend-appium.log 2>&1 &
+          cd ../frontend && npm ci && npm run build
+          nohup npm run start > ../frontend-appium.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:4000/api/health && curl -sf http://localhost:3000/; then
+              break
+            fi
+            sleep 2
+          done
+
+      - name: Install Appium & UiAutomator2 Driver
+        run: |
+          npm install -g appium
+          appium driver install uiautomator2
+          nohup appium --port 4723 > appium.log 2>&1 &
+
+      - name: Run Appium Suite on Android Emulator
+        id: appium_run
+        continue-on-error: true
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          script: |
+            cd appium-tests
+            npm ci
+            TEST_BASE_URL=http://10.0.2.2:3000 npm test
+
+      - name: Generate Appium Excel Report
+        if: always()
+        run: |
+          if [ ! -f appium-tests/reports/appium-results.json ]; then
+            cd appium-tests && npm ci && npm test || true
+            cd ..
+          fi
+          python3 shared/excel-utils/generate_test_report.py \
+            --input appium-tests/reports/appium-results.json \
+            --output appium-tests/reports/appium-test-report.xlsx \
+            --suite Appium || true
+
+      - name: Upload Appium Intermediate Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: appium-report-part
+          path: |
+            appium-tests/reports/
+            appium-tests/screenshots/
+            appium.log
+          retention-days: 30
+
+      - name: Fail job if Appium tests failed
+        if: steps.appium_run.outcome == 'failure'
+        run: exit 1
+
+  security-tests:
+    name: Job 3 - Backend Security Assessment
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install Python Excel dependencies
+        run: pip install -r shared/excel-utils/requirements.txt
+
+      - name: Detect Backend Framework & Discover Endpoints
+        run: |
+          python3 "Vulnerability Test Results/scripts/detect-stack.py"
+          python3 "Vulnerability Test Results/scripts/endpoint-discovery.py"
+
+      - name: Run Semgrep SAST
+        continue-on-error: true
+        run: |
+          pip install semgrep
+          semgrep --config auto --json -o "Vulnerability Test Results/semgrep-results.json" backend/src || true
+
+      - name: Run Trivy Vulnerability Scan
+        continue-on-error: true
+        uses: aquasecurity/trivy-action@0.29.0
+        with:
+          scan-type: 'fs'
+          scan-ref: '.'
+          format: 'json'
+          output: 'Vulnerability Test Results/trivy-results.json'
+
+      - name: Run Gitleaks Secret Scan
+        continue-on-error: true
+        run: |
+          curl -sSL https://github.com/gitleaks/gitleaks/releases/download/v8.24.0/gitleaks_8.24.0_linux_x64.tar.gz | tar -xz -C /usr/local/bin gitleaks
+          gitleaks detect --source . --report-format json --report-path "Vulnerability Test Results/gitleaks-results.json" --exit-code 0 || true
+
+      - name: Dependency Review (PRs)
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        uses: actions/dependency-review-action@v4
+
+      - name: Generate Security Reports & Excel Workbooks
+        if: always()
+        env:
+          DAST_TARGET_URL: ${{ vars.DAST_TARGET_URL }}
+        run: |
+          python3 "Vulnerability Test Results/scripts/generate-security-report.py"
+          python3 "Vulnerability Test Results/scripts/generate-security-excel.py"
+
+      - name: Upload Security Intermediate Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-report-part
+          path: |
+            Vulnerability Test Results/*.md
+            Vulnerability Test Results/*.xlsx
+            Vulnerability Test Results/*.json
+          retention-days: 30
+
+      - name: Fail only on Confirmed Critical Findings
+        run: |
+          python3 -c "import json; d=json.load(open('Vulnerability Test Results/findings.json')); c=d['severityCounts'].get('Critical',0); print('Critical findings:', c); exit(1 if c > 0 else 0)"
+
+  load-tests:
+    name: Job 4 - k6 Baseline Load Tests (100 VUs, 1 min)
+    runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' || github.event.inputs.run_load_tests == 'true' || vars.ENABLE_LOAD_TESTS == 'true'
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: voiceassistant
+          POSTGRES_PASSWORD: ci_secure_password_123
+          POSTGRES_DB: voice_assistant_db
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install k6
+        run: |
+          sudo gpg -k
+          sudo gpg --no-default-keyring --keyring /usr/share/keyrings/k6-archive-keyring.gpg --keyserver hkp://keyserver.ubuntu.com:80 --recv-keys C5AD17C747E3415A3642D57D77C6C491D6AC1D69
+          echo "deb [signed-by=/usr/share/keyrings/k6-archive-keyring.gpg] https://dl.k6.io/deb stable main" | sudo tee /etc/apt/sources.list.d/k6.list
+          sudo apt-get update && sudo apt-get install -y k6
+
+      - name: Install Python Excel dependencies
+        run: pip install -r shared/excel-utils/requirements.txt
+
+      - name: Start Backend API for Load Test
+        working-directory: backend
+        run: |
+          npm ci
+          npx prisma generate
+          npx prisma migrate deploy
+          npx ts-node prisma/seed.ts
+          npm run build
+          nohup npm run start:prod > ../backend-load.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:4000/api/health; then exit 0; fi
+            sleep 2
+          done
+          exit 1
+
+      - name: Execute k6 100-VU Baseline Test
+        id: k6_run
+        continue-on-error: true
+        run: |
+          mkdir -p load-tests/reports
+          k6 run load-tests/scripts/baseline-test.js --summary-export=load-tests/reports/k6-summary.json
+
+      - name: Generate Load Test Excel Report
+        if: always()
+        run: |
+          python3 shared/excel-utils/generate_load_report.py \
+            --input load-tests/reports/k6-summary.json \
+            --output load-tests/reports/load-test-report.xlsx
+
+      - name: Upload Load Test Intermediate Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: load-report-part
+          path: |
+            load-tests/reports/
+            backend-load.log
+          retention-days: 30
+
+      - name: Fail if k6 thresholds violated
+        if: steps.k6_run.outcome == 'failure'
+        run: exit 1
+
+  collect-reports:
+    name: Job 5 - Consolidate Reports & Publish Summary
+    runs-on: ubuntu-latest
+    needs: [selenium-tests, appium-tests, security-tests, load-tests]
+    if: always()
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: downloaded-artifacts
+
+      - name: Consolidate Excel Reports & Summaries into test-reports/
+        run: |
+          mkdir -p test-reports
+          cp downloaded-artifacts/selenium-report-part/selenium-test-report.xlsx test-reports/ 2>/dev/null || true
+          cp downloaded-artifacts/appium-report-part/appium-test-report.xlsx test-reports/ 2>/dev/null || true
+          cp downloaded-artifacts/security-report-part/findings.xlsx test-reports/security-findings.xlsx 2>/dev/null || true
+          cp downloaded-artifacts/security-report-part/endpoint-inventory.xlsx test-reports/ 2>/dev/null || true
+          cp downloaded-artifacts/load-report-part/load-test-report.xlsx test-reports/ 2>/dev/null || true
+          cp downloaded-artifacts/security-report-part/executive-summary.md test-reports/security-summary.md 2>/dev/null || true
+
+          python3 - <<'EOF'
+          import json, os, pathlib
+          root = pathlib.Path("downloaded-artifacts")
+          tr = pathlib.Path("test-reports")
+
+          def load_json(p):
+            return json.loads(p.read_text()) if p.exists() else {}
+
+          sel = load_json(root / "selenium-report-part" / "selenium-results.json")
+          app = load_json(root / "appium-report-part" / "appium-results.json")
+          sec = load_json(root / "security-report-part" / "findings.json")
+          k6 = load_json(root / "load-report-part" / "k6-summary.json")
+
+          sel_s = sel.get("summary", {})
+          app_s = app.get("summary", {})
+          sec_s = sec.get("severityCounts", {})
+          k6_m = k6.get("metrics", {})
+          rps = round(k6_m.get("http_reqs", {}).get("values", {}).get("rate", 0), 2)
+          avg_ms = round(k6_m.get("http_req_duration", {}).get("values", {}).get("avg", 0), 2)
+          p95_ms = round(k6_m.get("http_req_duration", {}).get("values", {}).get("p(95)", 0), 2)
+          err_pct = round(k6_m.get("http_req_failed", {}).get("values", {}).get("rate", 0) * 100, 2)
+
+          (tr / "selenium-summary.md").write_text(f"# Selenium Summary\n- Total: {sel_s.get('total',0)}\n- Passed: {sel_s.get('passed',0)}\n- Failed: {sel_s.get('failed',0)}\n- Skipped: {sel_s.get('skipped',0)}\n")
+          (tr / "appium-summary.md").write_text(f"# Appium Summary\n- Total: {app_s.get('total',0)}\n- Passed: {app_s.get('passed',0)}\n- Failed: {app_s.get('failed',0)}\n- Skipped: {app_s.get('skipped',0)}\n")
+          (tr / "load-summary.md").write_text(f"# Load Test Summary\n- RPS: {rps}\n- Avg Latency: {avg_ms} ms\n- p95 Latency: {p95_ms} ms\n- Error Rate: {err_pct}%\n")
+
+          summary_md = f"""## Smart Voice Assistant — CI/CD Test & Security Summary
+          | Suite | Metrics |
+          |---|---|
+          | **Selenium E2E** | Total: {sel_s.get('total',0)} · Passed: {sel_s.get('passed',0)} · Failed: {sel_s.get('failed',0)} · Skipped: {sel_s.get('skipped',0)} |
+          | **Appium Mobile E2E** | Total: {app_s.get('total',0)} · Passed: {app_s.get('passed',0)} · Failed: {app_s.get('failed',0)} · Skipped: {app_s.get('skipped',0)} |
+          | **Security Findings** | Critical: {sec_s.get('Critical',0)} · High: {sec_s.get('High',0)} · Medium: {sec_s.get('Medium',0)} · Low: {sec_s.get('Low',0)} · Info: {sec_s.get('Informational',0)} |
+          | **k6 Load Test (100 VUs)** | RPS: {rps} · Avg: {avg_ms} ms · p95: {p95_ms} ms · Error Rate: {err_pct}% |
+
+          ### Download Excel Reports
+          Go to **GitHub Repository → Actions → Workflow Run → Artifacts → `smart-voice-assistant-test-reports`** (retained for 30 days).
+          """
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY", "summary.md")
+          with open(summary_path, "a", encoding="utf-8") as fh:
+            fh.write(summary_md)
+          EOF
+
+          cd test-reports && zip -r all-test-reports.zip .
+
+      - name: Upload Consolidated Test Reports Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smart-voice-assistant-test-reports
+          path: |
+            test-reports/
+            downloaded-artifacts/
+          retention-days: 30

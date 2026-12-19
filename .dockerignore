@@ -1,0 +1,17 @@
+node_modules
+.next
+dist
+build
+.git
+.env
+.env.*
+!.env.example
+*.log
+coverage
+selenium-tests
+appium-tests
+load-tests
+Vulnerability Test Results
+test-reports
+.vscode
+__pycache__

@@ -1,0 +1,22 @@
+{
+  "name": "voice-assistant-appium-tests",
+  "version": "1.0.0",
+  "description": "Appium mobile E2E test suite (310 distinct cases) for VoiceFlow AI mobile web / hybrid app",
+  "private": true,
+  "scripts": {
+    "test": "node tests/run-all.js",
+    "test:login": "node tests/login-tests.js",
+    "test:dashboard": "node tests/dashboard-tests.js",
+    "test:notes": "node tests/notes-tests.js",
+    "test:voice": "node tests/voice-tests.js",
+    "test:search": "node tests/search-tests.js",
+    "test:settings": "node tests/settings-tests.js",
+    "test:ios": "node ios-runner.js",
+    "report": "python ../shared/excel-utils/generate_test_report.py --input reports/appium-results.json --output reports/appium-test-report.xlsx --suite Appium"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.7",
+    "exceljs": "^4.4.0",
+    "webdriverio": "^9.12.0"
+  }
+}

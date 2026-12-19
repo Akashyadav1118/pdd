@@ -1,0 +1,13 @@
+{
+  "name": "voice-assistant-load-tests",
+  "version": "1.0.0",
+  "description": "k6 100-VU baseline load test and Excel report generator for VoiceFlow AI",
+  "private": true,
+  "scripts": {
+    "test": "k6 run scripts/baseline-test.js --summary-export=reports/k6-summary.json",
+    "report": "python ../shared/excel-utils/generate_load_report.py --input reports/k6-summary.json --output reports/load-test-report.xlsx"
+  },
+  "dependencies": {
+    "exceljs": "^4.4.0"
+  }
+}

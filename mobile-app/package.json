@@ -1,0 +1,17 @@
+{
+  "name": "voiceflow-ai-mobile",
+  "version": "1.0.0",
+  "description": "Capacitor native Android/iOS wrapper configuration for VoiceFlow AI",
+  "private": true,
+  "scripts": {
+    "sync": "npx cap sync",
+    "open:android": "npx cap open android",
+    "open:ios": "npx cap open ios"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.0.0",
+    "@capacitor/cli": "^7.0.0",
+    "@capacitor/core": "^7.0.0",
+    "@capacitor/ios": "^7.0.0"
+  }
+}
