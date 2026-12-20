@@ -17,6 +17,7 @@ function getCapabilities(platform = process.env.MOBILE_PLATFORM || 'android') {
     'appium:deviceName': process.env.ANDROID_DEVICE_NAME || 'Android Emulator',
     'appium:platformVersion': process.env.ANDROID_PLATFORM_VERSION || '14',
     browserName: 'Chrome',
+    'wdio:enforceWebDriverClassic': true,
     'appium:chromedriverAutodownload': true,
     'appium:autoGrantPermissions': true,
   };
@@ -49,6 +50,53 @@ async function isAppiumServerReachable() {
     return res.ok;
   } catch {
     return false;
+  }
+}
+
+let cachedMobileAuth = null;
+
+async function ensureMobileAuthenticated(driver, baseUrl) {
+  const currentUrl = await driver.getUrl();
+  const authedPaths = ['/dashboard', '/notes', '/voice', '/search', '/settings', '/profile', '/reminders', '/folders', '/tags'];
+  if (authedPaths.some((p) => currentUrl.includes(p))) {
+    return;
+  }
+  const apiUrl = (process.env.TEST_API_URL || 'http://localhost:4000/api').replace(/\/+$/, '');
+  if (!cachedMobileAuth) {
+    try {
+      const res = await fetch(`${apiUrl}/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: process.env.TEST_USER_EMAIL || 'demo@voiceflow.ai',
+          password: process.env.TEST_USER_PASSWORD || 'DemoUser@123!',
+        }),
+      });
+      if (res.ok) {
+        cachedMobileAuth = await res.json();
+      }
+    } catch {
+      // ignore and fall back to UI
+    }
+  }
+  if (!currentUrl.startsWith(baseUrl)) {
+    await driver.url(`${baseUrl}/login`);
+  }
+  if (cachedMobileAuth && cachedMobileAuth.accessToken) {
+    const payload = JSON.stringify({
+      state: {
+        user: cachedMobileAuth.user,
+        accessToken: cachedMobileAuth.accessToken,
+        refreshToken: cachedMobileAuth.refreshToken,
+        theme: 'light',
+        language: 'en',
+        voiceLanguage: 'auto',
+      },
+      version: 0,
+    });
+    await driver.execute((val) => {
+      window.localStorage.setItem('voiceflow-auth-storage', val);
+    }, payload);
   }
 }
 
@@ -119,5 +167,6 @@ module.exports = {
   getCapabilities,
   createMobileSession,
   isAppiumServerReachable,
+  ensureMobileAuthenticated,
   runMobileSuite,
 };

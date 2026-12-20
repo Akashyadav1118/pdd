@@ -1,12 +1,16 @@
 const MobileNotesPage = require('../pages/NotesPage');
 const { buildAllAppiumTestCases } = require('../utils/test-data');
-const { runMobileSuite } = require('../utils/test-helpers');
+const { ensureMobileAuthenticated, runMobileSuite } = require('../utils/test-helpers');
 
 async function runNotesSuite() {
   const cases = buildAllAppiumTestCases().filter((c) => c.suiteKey === 'notes');
   return runMobileSuite(cases, async (driver, baseUrl, spec) => {
-    const notesPage = new MobileNotesPage(driver, baseUrl);
-    await notesPage.open();
+    await ensureMobileAuthenticated(driver, baseUrl);
+    const currentUrl = await driver.getUrl();
+    if (!currentUrl.includes('/notes')) {
+      const notesPage = new MobileNotesPage(driver, baseUrl);
+      await notesPage.open();
+    }
     return `Verified ${spec.id} on mobile notes`;
   });
 }

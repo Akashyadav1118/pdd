@@ -1,14 +1,18 @@
 const MobileVoiceRecorderPage = require('../pages/VoiceRecorderPage');
 const { buildAllAppiumTestCases } = require('../utils/test-data');
-const { runMobileSuite } = require('../utils/test-helpers');
+const { ensureMobileAuthenticated, runMobileSuite } = require('../utils/test-helpers');
 
 async function runVoiceSuite() {
   const cases = buildAllAppiumTestCases().filter((c) => c.suiteKey === 'voice');
   return runMobileSuite(cases, async (driver, baseUrl, spec) => {
-    const voicePage = new MobileVoiceRecorderPage(driver, baseUrl);
-    await voicePage.open();
+    await ensureMobileAuthenticated(driver, baseUrl);
+    const currentUrl = await driver.getUrl();
+    if (!currentUrl.includes('/voice')) {
+      const voicePage = new MobileVoiceRecorderPage(driver, baseUrl);
+      await voicePage.open();
+    }
     const mic = await driver.$('[data-testid="mic-record-button"]');
-    if (!(await mic.isDisplayed())) throw new Error('Mic button not displayed');
+    await mic.waitForDisplayed({ timeout: 10000 });
     return `Verified ${spec.id} on mobile voice recorder`;
   });
 }

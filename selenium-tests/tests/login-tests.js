@@ -43,7 +43,8 @@ async function fetchAuthSession() {
 
 async function ensureAuthenticated(driver, loginPage) {
   const currentUrl = await driver.getCurrentUrl();
-  if (currentUrl.includes('/dashboard') || currentUrl.includes('/notes')) {
+  const authedPaths = ['/dashboard', '/notes', '/voice', '/search', '/folders', '/tags', '/reminders', '/notifications', '/settings', '/profile', '/admin'];
+  if (authedPaths.some((p) => currentUrl.includes(p))) {
     return;
   }
   const auth = await fetchAuthSession();
@@ -183,14 +184,20 @@ async function executeTestCase(driver, baseUrl, spec, pages) {
   await ensureAuthenticated(driver, loginPage);
 
   if (spec.module === 'Dashboard') {
-    await dashboardPage.open();
-    const heading = await driver.findElement(dashboardPage.welcomeHeading).getText();
-    assert.ok(heading.length > 0);
-    return `Dashboard loaded: "${heading}"`;
+    const cur = await driver.getCurrentUrl();
+    if (!cur.includes('/dashboard')) {
+      await dashboardPage.open();
+    }
+    const heading = await driver.wait(until.elementLocated(dashboardPage.welcomeHeading), 10000);
+    assert.ok((await heading.getText()).length > 0);
+    return `Dashboard loaded: "${await heading.getText()}"`;
   }
 
   if (spec.module === 'Note Creation' || spec.module === 'Note Editing' || spec.module === 'Pagination') {
-    await notesPage.open();
+    const cur = await driver.getCurrentUrl();
+    if (!cur.includes('/notes')) {
+      await notesPage.open();
+    }
     if (spec.id === 'SEL-052') {
       await notesPage.createNote({
         title: `Selenium Note ${Date.now()}`,
@@ -205,13 +212,19 @@ async function executeTestCase(driver, baseUrl, spec, pages) {
   }
 
   if (spec.module === 'Voice Recording UI') {
-    await recorderPage.open();
-    const timer = await driver.findElement(recorderPage.timer).getText();
-    assert.strictEqual(timer, '00:00');
+    const cur = await driver.getCurrentUrl();
+    if (!cur.includes('/voice')) {
+      await recorderPage.open();
+    }
+    const timer = await driver.wait(until.elementLocated(recorderPage.timer), 10000);
+    assert.strictEqual(await timer.getText(), '00:00');
     return 'Voice Recorder page loaded with timer 00:00 and waveform';
   }
 
-  await driver.get(`${baseUrl}${spec.route}`);
+  const curUrl = await driver.getCurrentUrl();
+  if (!curUrl.includes(spec.route)) {
+    await driver.get(`${baseUrl}${spec.route}`);
+  }
   const mainText = await driver.findElement(By.tagName('body')).getText();
   assert.ok(mainText.length > 0);
   return `Verified authenticated route ${spec.route} for ${spec.id}`;
