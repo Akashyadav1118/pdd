@@ -12,7 +12,9 @@ async function runVoiceSuite() {
       await voicePage.open();
     }
     const mic = await driver.$('[data-testid="mic-record-button"]');
-    await mic.waitForDisplayed({ timeout: 10000 });
+    await mic.waitForExist({ timeout: 20000 });
+    await mic.scrollIntoView();
+    await mic.waitForDisplayed({ timeout: 15000 });
     return `Verified ${spec.id} on mobile voice recorder`;
   });
 }

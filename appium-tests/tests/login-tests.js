@@ -13,7 +13,7 @@ async function runLoginSuite() {
         process.env.TEST_USER_EMAIL || 'demo@voiceflow.ai',
         process.env.TEST_USER_PASSWORD || 'DemoUser@123!',
       );
-      await driver.waitUntil(async () => (await driver.getUrl()).includes('/dashboard'), { timeout: 10000 });
+      await driver.waitUntil(async () => (await driver.getUrl()).includes('/dashboard'), { timeout: 20000 });
       return 'Authenticated on mobile Chrome';
     }
     if (!currentUrl.includes('/login')) {

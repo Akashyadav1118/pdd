@@ -180,7 +180,7 @@ jobs:
           profile: pixel_7
           disable-animations: true
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
-          script: cd appium-tests && npm install --no-audit --no-fund && TEST_BASE_URL=http://10.0.2.2:3000 TEST_API_URL=http://localhost:4000/api npm test
+          script: adb reverse tcp:3000 tcp:3000 && adb reverse tcp:4000 tcp:4000 && cd appium-tests && npm install --no-audit --no-fund && TEST_BASE_URL=http://localhost:3000 TEST_API_URL=http://localhost:4000/api npm test
       - name: Generate Appium Excel Report
         if: always()
         run: python3 shared/excel-utils/generate_test_report.py --input appium-tests/reports/appium-results.json --output appium-tests/reports/appium-test-report.xlsx --suite Appium || true
