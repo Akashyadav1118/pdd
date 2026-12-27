@@ -8,12 +8,21 @@ import { useAuthStore } from '@/store/auth-store';
 export default function AuthenticatedLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const accessToken = useAuthStore((s) => s.accessToken);
+  const hasHydrated = useAuthStore((s) => s._hasHydrated);
 
   useEffect(() => {
-    if (!accessToken) {
+    if (hasHydrated && !accessToken) {
       router.replace('/login');
     }
-  }, [accessToken, router]);
+  }, [hasHydrated, accessToken, router]);
+
+  if (!hasHydrated) {
+    return (
+      <div className="min-h-screen flex items-center justify-center text-muted-foreground">
+        Loading session...
+      </div>
+    );
+  }
 
   if (!accessToken) {
     return (

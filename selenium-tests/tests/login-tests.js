@@ -43,7 +43,7 @@ async function fetchAuthSession() {
 
 async function ensureAuthenticated(driver, loginPage) {
   const currentUrl = await driver.getCurrentUrl();
-  const authedPaths = ['/dashboard', '/notes', '/voice', '/search', '/folders', '/tags', '/reminders', '/notifications', '/settings', '/profile', '/admin'];
+  const authedPaths = ['/dashboard', '/notes', '/recorder', '/search', '/folders', '/tags', '/reminders', '/notifications', '/settings', '/profile', '/admin'];
   if (authedPaths.some((p) => currentUrl.includes(p))) {
     return;
   }
@@ -213,7 +213,7 @@ async function executeTestCase(driver, baseUrl, spec, pages) {
 
   if (spec.module === 'Voice Recording UI') {
     const cur = await driver.getCurrentUrl();
-    if (!cur.includes('/voice')) {
+    if (!cur.includes('/recorder')) {
       await recorderPage.open();
     }
     const timer = await driver.wait(until.elementLocated(recorderPage.timer), 10000);

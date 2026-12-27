@@ -9,6 +9,8 @@ interface AuthState {
   theme: 'light' | 'dark';
   language: string;
   voiceLanguage: string;
+  _hasHydrated: boolean;
+  setHasHydrated: (v: boolean) => void;
   setAuth: (user: User, accessToken: string, refreshToken: string) => void;
   setTokens: (accessToken: string, refreshToken: string) => void;
   setUser: (user: User) => void;
@@ -28,6 +30,8 @@ export const useAuthStore = create<AuthState>()(
       theme: 'light',
       language: 'en',
       voiceLanguage: 'auto',
+      _hasHydrated: false,
+      setHasHydrated: (v) => set({ _hasHydrated: v }),
       setAuth: (user, accessToken, refreshToken) => set({ user, accessToken, refreshToken }),
       setTokens: (accessToken, refreshToken) => set({ accessToken, refreshToken }),
       setUser: (user) => set({ user }),
@@ -39,6 +43,9 @@ export const useAuthStore = create<AuthState>()(
     }),
     {
       name: 'voiceflow-auth-storage',
+      onRehydrateStorage: () => (state) => {
+        state?.setHasHydrated(true);
+      },
     },
   ),
 );

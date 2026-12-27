@@ -7,7 +7,7 @@ async function runVoiceSuite() {
   return runMobileSuite(cases, async (driver, baseUrl, spec) => {
     await ensureMobileAuthenticated(driver, baseUrl);
     const currentUrl = await driver.getUrl();
-    if (!currentUrl.includes('/voice')) {
+    if (!currentUrl.includes('/recorder')) {
       const voicePage = new MobileVoiceRecorderPage(driver, baseUrl);
       await voicePage.open();
     }

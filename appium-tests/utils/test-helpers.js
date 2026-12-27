@@ -57,7 +57,7 @@ let cachedMobileAuth = null;
 
 async function ensureMobileAuthenticated(driver, baseUrl) {
   const currentUrl = await driver.getUrl();
-  const authedPaths = ['/dashboard', '/notes', '/voice', '/search', '/settings', '/profile', '/reminders', '/folders', '/tags'];
+  const authedPaths = ['/dashboard', '/notes', '/recorder', '/search', '/settings', '/profile', '/reminders', '/folders', '/tags'];
   if (authedPaths.some((p) => currentUrl.includes(p))) {
     return;
   }
