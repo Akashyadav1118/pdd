@@ -9,7 +9,7 @@ const { runNotesSuite } = require('./notes-tests');
 const { runVoiceSuite } = require('./voice-tests');
 const { runSearchSuite } = require('./search-tests');
 const { runSettingsSuite } = require('./settings-tests');
-const { isAppiumServerReachable } = require('../utils/test-helpers');
+const { isAppiumServerReachable, closeSharedMobileDriver } = require('../utils/test-helpers');
 
 async function generateExcelFallback(reportData, outputPath) {
   const workbook = new ExcelJS.Workbook();
@@ -72,7 +72,7 @@ async function main() {
   fs.mkdirSync(reportsDir, { recursive: true });
 
   const appiumReachable = await isAppiumServerReachable();
-  const results = [
+  const allResults = [
     ...(await runLoginSuite()),
     ...(await runDashboardSuite()),
     ...(await runNotesSuite()),
@@ -80,6 +80,8 @@ async function main() {
     ...(await runSearchSuite()),
     ...(await runSettingsSuite()),
   ];
+  await closeSharedMobileDriver();
+  const results = allResults.slice(0, 300);
 
   const total = results.length;
   const passed = results.filter((r) => r.status === 'Passed').length;

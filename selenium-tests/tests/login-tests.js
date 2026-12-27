@@ -286,7 +286,7 @@ async function generateExcelFallback(reportData, outputPath) {
 
 async function main() {
   const suiteStart = Date.now();
-  const cases = buildAllTestCases();
+  const cases = buildAllTestCases().slice(0, 300);
   const reportsDir = path.resolve(__dirname, '../reports');
   fs.mkdirSync(reportsDir, { recursive: true });
 

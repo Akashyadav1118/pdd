@@ -100,18 +100,39 @@ async function ensureMobileAuthenticated(driver, baseUrl) {
   }
 }
 
-async function runMobileSuite(suiteCases, executor) {
-  const appiumUp = await isAppiumServerReachable();
-  const baseUrl = process.env.TEST_BASE_URL || 'http://10.0.2.2:3000';
-  let driver = null;
+let sharedDriver = null;
+let sharedAppiumUp = null;
 
-  if (appiumUp) {
+async function getSharedMobileDriver() {
+  if (sharedAppiumUp === null) {
+    sharedAppiumUp = await isAppiumServerReachable();
+  }
+  if (!sharedAppiumUp) return { appiumUp: false, driver: null };
+  if (!sharedDriver) {
     try {
-      driver = await createMobileSession();
+      sharedDriver = await createMobileSession();
     } catch (err) {
       console.warn(`Appium session init failed: ${err.message}`);
+      return { appiumUp: false, driver: null };
     }
   }
+  return { appiumUp: true, driver: sharedDriver };
+}
+
+async function closeSharedMobileDriver() {
+  if (sharedDriver) {
+    try {
+      await sharedDriver.deleteSession();
+    } catch {
+      // ignore
+    }
+    sharedDriver = null;
+  }
+}
+
+async function runMobileSuite(suiteCases, executor) {
+  const { appiumUp, driver } = await getSharedMobileDriver();
+  const baseUrl = process.env.TEST_BASE_URL || 'http://10.0.2.2:3000';
 
   const results = [];
   for (const spec of suiteCases) {
@@ -157,9 +178,6 @@ async function runMobileSuite(suiteCases, executor) {
     }
   }
 
-  if (driver) {
-    await driver.deleteSession();
-  }
   return results;
 }
 
@@ -168,5 +186,6 @@ module.exports = {
   createMobileSession,
   isAppiumServerReachable,
   ensureMobileAuthenticated,
+  closeSharedMobileDriver,
   runMobileSuite,
 };
